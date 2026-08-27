@@ -239,6 +239,7 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 		head := res.Header()
 		sign := signature()
 		base := WithBase("/")
+		bootdata := bootDataPayload()
 		templateData := map[string]any{
 			"appname": APPNAME,
 			"base":    base,
@@ -246,6 +247,7 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 			"license": LICENSE,
 			"hash":    sign,
 			"favicon": favicon(),
+			"bootdata": bootdata,
 			"bundle": func() []string {
 				b := make([]string, len(preload))
 				v := BUILD_REF[0:7] + "::" + sign
@@ -255,7 +257,7 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 				return b
 			}(),
 		}
-		calculatedEtag := QuickHash(base+BUILD_REF+LICENSE+sign, 10)
+		calculatedEtag := QuickHash(base+BUILD_REF+LICENSE+sign+bootdata, 10)
 		head.Set("ETag", calculatedEtag)
 		if etag := req.Header.Get("If-None-Match"); etag == calculatedEtag {
 			res.WriteHeader(http.StatusNotModified)
@@ -561,6 +563,31 @@ func signature() string {
 		text += fmt.Sprintf("[%s][%d][%s]", stat.Name(), stat.Size(), stat.ModTime().String())
 	}
 	return strings.ToLower(QuickHash(text, 3))
+}
+
+// bootDataPayload inlines the public API responses the client needs before it
+// can render anything, saving the associated round trips during boot. The
+// data is keyed by the URL the frontend would have fetched.
+func bootDataPayload() string {
+	payload, err := json.Marshal(map[string]any{
+		"api/config":  publicConfigPayload(),
+		"api/backend": backendsPayload(),
+		"api/plugin":  pluginExportsPayload(),
+	})
+	if err != nil {
+		Log.Warning("static::bootdata msg=marshal_failed err=%s", err.Error())
+		return "null"
+	}
+	return string(payload)
+}
+
+func backendsPayload() map[string]Form {
+	drivers := Backend.Drivers()
+	backends := make(map[string]Form, len(drivers))
+	for key := range drivers {
+		backends[key] = drivers[key].LoginForm()
+	}
+	return backends
 }
 
 func favicon() string {
