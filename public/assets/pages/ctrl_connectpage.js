@@ -23,9 +23,10 @@ export default async function(render) {
     // feature1: forkme & poweredby button
     ctrlForkme(createRender(qs($page, `[data-bind="component_forkme"]`)));
     ctrlPoweredby(createRender(qs($page, `[data-bind="component_poweredby"]`)));
-    await new Promise((done) => setTimeout(done, 250));
 
-    // feature2: connection form
+    // feature2: connection form. It renders right away: the form is the
+    // largest content of the page and delaying it for entrance choreography
+    // holds back the whole first paint
     ctrlForm(createRender(qs($page, `[data-bind="component_form"]`)));
 
     // feature3: center the form
