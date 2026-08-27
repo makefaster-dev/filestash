@@ -13,6 +13,12 @@ export default function(opts) {
     if (window.BEARER_TOKEN) opts.headers["Authorization"] = `Bearer ${window.BEARER_TOKEN}`;
 
     if (opts.url.startsWith("data:")) return rxjs.of({ response: parseDataUrl(opts.url) });
+    if (opts.responseType === "json" && (opts.method || "GET") === "GET" &&
+        window.__BOOT_DATA__ && window.__BOOT_DATA__[opts.url] !== undefined) {
+        // boot critical data is inlined in the document by the server, saving
+        // the round trip that would otherwise gate the first render
+        return rxjs.of({ responseJSON: { status: "ok", result: window.__BOOT_DATA__[opts.url] } });
+    }
     if (isSDK()) {
         if (["/api/config"].indexOf(opts.url) === -1) opts.withCredentials = false;
         opts.url = urlSDK(opts.url);

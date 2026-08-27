@@ -12,7 +12,11 @@ import (
 )
 
 func PublicConfigHandler(ctx *App, res http.ResponseWriter, req *http.Request) {
-	SendSuccessResultWithEtagAndGzip(res, req, struct {
+	SendSuccessResultWithEtagAndGzip(res, req, publicConfigPayload())
+}
+
+func publicConfigPayload() any {
+	return struct {
 		Editor                  string            `json:"editor"`
 		License                 string            `json:"license"`
 		DisplayHidden           bool              `json:"display_hidden"`
@@ -86,5 +90,5 @@ func PublicConfigHandler(ctx *App, res http.ResponseWriter, req *http.Request) {
 		EnableSearch:     Hooks.Get.SearchEngine() != nil,
 		EnableShare:      Config.Get("features.share.enable").Bool(),
 		EnableTags:       Hooks.Get.Metadata() != nil,
-	})
+	}
 }

@@ -144,7 +144,13 @@ func ServeFile(chroot string) func(*App, http.ResponseWriter, *http.Request) {
 			),
 		)
 		head := res.Header()
-		head.Set("Cache-Control", "no-cache")
+		if strings.Contains(req.URL.Path, "/assets/"+BUILD_REF+"/") {
+			// the asset path is content addressed: a new build serves new
+			// URLs, so the browser can cache these forever
+			head.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			head.Set("Cache-Control", "no-cache")
+		}
 		if f := applyPatch(filePath); f != nil {
 			head.Set("Content-Type", GetMimeType(filepath.Ext(filePath)))
 			res.WriteHeader(http.StatusOK)
@@ -233,6 +239,7 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 		head := res.Header()
 		sign := signature()
 		base := WithBase("/")
+		bootdata := bootDataPayload()
 		templateData := map[string]any{
 			"appname": APPNAME,
 			"base":    base,
@@ -240,16 +247,29 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 			"license": LICENSE,
 			"hash":    sign,
 			"favicon": favicon(),
+			"bootdata": bootdata,
+			// chunks needed to render the entry routes: preloaded and awaited
+			// before liftoff
 			"bundle": func() []string {
-				b := make([]string, len(preload))
+				b := make([]string, 0, criticalChunks)
 				v := BUILD_REF[0:7] + "::" + sign
-				for i := 0; i < len(preload); i++ {
-					b[i] = fmt.Sprintf("./assets/bundle.js?version=%s&chunk=%d", v, i+1)
+				for i := 0; i < criticalChunks && i < len(preload); i++ {
+					b = append(b, fmt.Sprintf("./assets/bundle.js?version=%s&chunk=%d", v, i+1))
+				}
+				return b
+			}(),
+			// chunks for authenticated routes: loaded once the entry route is
+			// on screen so they stay off the boot critical path
+			"bundleDeferred": func() []string {
+				b := make([]string, 0)
+				v := BUILD_REF[0:7] + "::" + sign
+				for i := criticalChunks; i < len(preload); i++ {
+					b = append(b, fmt.Sprintf("./assets/bundle.js?version=%s&chunk=%d", v, i+1))
 				}
 				return b
 			}(),
 		}
-		calculatedEtag := QuickHash(base+BUILD_REF+LICENSE+sign, 10)
+		calculatedEtag := QuickHash(base+BUILD_REF+LICENSE+sign+bootdata, 10)
 		head.Set("ETag", calculatedEtag)
 		if etag := req.Header.Get("If-None-Match"); etag == calculatedEtag {
 			res.WriteHeader(http.StatusNotModified)
@@ -263,10 +283,17 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 			out = gz
 		}
 		head.Set("Content-Type", "text/html")
-		head.Set("Cache-Control", "no-cache")
+		// short freshness window: repeat visits within a minute skip the
+		// revalidation round trip, while config changes still show up fast
+		head.Set("Cache-Control", "max-age=60")
 		tmpl.Execute(out, templateData)
 	}
 }
+
+// the number of leading chunk groups in preload that the entry routes (login,
+// homepage) need before first render; the rest is deferred until the entry
+// route is on screen
+const criticalChunks = 3
 
 var preload = [][]string{
 	{
@@ -452,6 +479,7 @@ func ServeBundle() func(*App, http.ResponseWriter, *http.Request) {
 		quality = 8
 	}
 	chunks, chunksBr, chunksGzip, etags := buildChunks(quality)
+	versionKey := BUILD_REF[0:7] + "::" + signature()
 
 	return func(ctx *App, res http.ResponseWriter, req *http.Request) {
 		if isDebug {
@@ -467,7 +495,13 @@ func ServeBundle() func(*App, http.ResponseWriter, *http.Request) {
 		}
 		head := res.Header()
 		head.Set("Content-Type", "application/javascript")
-		head.Set("Cache-Control", "no-cache")
+		if req.URL.Query().Get("version") == versionKey {
+			// the bundle URL is version keyed: a new build or plugin change
+			// rotates the query string, so the browser can cache it forever
+			head.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			head.Set("Cache-Control", "no-cache")
+		}
 		head.Set("Etag", etags[chunkIndex])
 		if req.Header.Get("If-None-Match") == etags[chunkIndex] && etags[chunkIndex] != "" {
 			res.WriteHeader(http.StatusNotModified)
@@ -546,6 +580,31 @@ func signature() string {
 		text += fmt.Sprintf("[%s][%d][%s]", stat.Name(), stat.Size(), stat.ModTime().String())
 	}
 	return strings.ToLower(QuickHash(text, 3))
+}
+
+// bootDataPayload inlines the public API responses the client needs before it
+// can render anything, saving the associated round trips during boot. The
+// data is keyed by the URL the frontend would have fetched.
+func bootDataPayload() string {
+	payload, err := json.Marshal(map[string]any{
+		"api/config":  publicConfigPayload(),
+		"api/backend": backendsPayload(),
+		"api/plugin":  pluginExportsPayload(),
+	})
+	if err != nil {
+		Log.Warning("static::bootdata msg=marshal_failed err=%s", err.Error())
+		return "null"
+	}
+	return string(payload)
+}
+
+func backendsPayload() map[string]Form {
+	drivers := Backend.Drivers()
+	backends := make(map[string]Form, len(drivers))
+	for key := range drivers {
+		backends[key] = drivers[key].LoginForm()
+	}
+	return backends
 }
 
 func favicon() string {

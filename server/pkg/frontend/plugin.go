@@ -18,6 +18,10 @@ import (
 )
 
 func PluginExportHandler(ctx *App, res http.ResponseWriter, req *http.Request) {
+	SendSuccessResultWithEtagAndGzip(res, req, pluginExportsPayload())
+}
+
+func pluginExportsPayload() map[string][]string {
 	plgExports := map[string][]string{}
 	for name, plg := range extension.All() {
 		for _, module := range plg.Modules {
@@ -33,7 +37,7 @@ func PluginExportHandler(ctx *App, res http.ResponseWriter, req *http.Request) {
 			}
 		}
 	}
-	SendSuccessResultWithEtagAndGzip(res, req, plgExports)
+	return plgExports
 }
 
 func PluginStaticHandler(ctx *App, res http.ResponseWriter, req *http.Request) {

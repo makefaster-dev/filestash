@@ -18,6 +18,24 @@
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="application-name" content="{{ .appname }}">
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+        <script>window.__BOOT_DATA__ = {{ .bootdata }};</script>
+        <script>
+         // start the session check right away so it resolves while the boot
+         // chunks are still downloading instead of gating the first render
+         (function() {
+             var share = new URLSearchParams(location.search).get("share");
+             var url = "api/session" + (share ? "?share=" + encodeURIComponent(share) : "");
+             window.__SESSION_PREFLIGHT__ = {
+                 url: url,
+                 promise: fetch(url, {
+                     headers: { "X-Requested-With": "XmlHttpRequest" },
+                     credentials: "same-origin",
+                 }).then(function(res) {
+                     return res.json().then(function(body) { return { status: res.status, body: body }; });
+                 }).catch(function() { return null; }),
+             };
+         })();
+        </script>
         <script>{{ if .license | eq "agpl" }}{{ template "loader-cat" }}{{ else }}{{ template "loader-basic" }}{{ end }}</script>
     </head>
     <body>
@@ -65,10 +83,18 @@
                      await ignitionSequence()          // |
          // |
                                     liftoff()          // |
+         // |
+                             warmupSequence()          // |
          // |                                             |
          // |_____________________________________________|
          //
          //
+         function loadChunk(src) {
+             return new Promise((onload, onerror) => document.head.appendChild(Object.assign(document.createElement("script"), {
+                 type: "module", src, onload, onerror,
+             })));
+         }
+
          async function ignitionSequence() {
              try {
                  if (!HTMLScriptElement.supports?.("importmap")) throw new Error("fastboot is not supported on this platform");
@@ -77,9 +103,7 @@
                      {{- range .bundle }}
                      "{{ . }}",
                      {{- end }}
-                 ].map((src) => new Promise((onload, onerror) => document.head.appendChild(Object.assign(document.createElement("script"), {
-                     type: "module", src, onload, onerror,
-                 })))));
+                 ].map(loadChunk));
                  {{ load_asset "assets/boot/bundler_complete.js" }}
              } catch (err) { console.error(err); }
 
@@ -95,6 +119,25 @@
 
          function liftoff() {
              document.body.appendChild(document.querySelector("template#body").content);
+         }
+
+         // chunks for authenticated routes: loaded once the entry route has
+         // had a chance to paint so they never compete with it for bandwidth,
+         // and registered through a second importmap. Browsers without
+         // multiple importmap support fall back to fetching those modules
+         // individually on navigation.
+         function warmupSequence() {
+             if (!window.bundler) return;
+             setTimeout(async() => {
+                 try {
+                     await Promise.all([
+                         {{- range .bundleDeferred }}
+                         "{{ . }}",
+                         {{- end }}
+                     ].map(loadChunk));
+                     {{ load_asset "assets/boot/bundler_complete.js" }}
+                 } catch (err) { console.error(err); }
+             }, 1500);
          }
         </script>
 

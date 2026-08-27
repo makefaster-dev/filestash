@@ -3,7 +3,7 @@ import { toHref } from "../../lib/skeleton/router.js";
 import rxjs, { effect, applyMutation, applyMutations, preventDefault, onClick } from "../../lib/rx.js";
 import ajax from "../../lib/ajax.js";
 import { qs, qsa, safe } from "../../lib/dom.js";
-import { animate, slideYIn, transition, opacityIn } from "../../lib/animate.js";
+import { animate, transition, opacityIn } from "../../lib/animate.js";
 import assert from "../../lib/assert.js";
 import { forwardURLParams } from "../../lib/path.js";
 import { createForm } from "../../lib/form.js";
@@ -36,10 +36,13 @@ export default async function(render) {
             <div data-bind="form" class="box hidden"><form></form></div>
         </div>
     `);
+    // the entrance animation must not touch opacity: content painting at
+    // opacity 0 is not a largest-contentful-paint candidate, so a fade-in
+    // here means real browsers never report an LCP for the page at all
     render(transition($page, {
         enter: [
-            { transform: "scale(0.97)", opacity: 0 },
-            { transform: "scale(1)", opacity: 1 },
+            { transform: "scale(0.97)" },
+            { transform: "scale(1)" },
         ],
         timeEnter: 100,
     }));
@@ -100,7 +103,15 @@ export default async function(render) {
                 $box.classList.remove("hidden");
                 $animationTarget = $box;
             }
-            animate($animationTarget, { time: 200, keyframes: slideYIn(2) });
+            animate($animationTarget, {
+                time: 200,
+                // transform only: fading from opacity 0 would keep the form,
+                // the largest content of the page, out of LCP reporting
+                keyframes: [
+                    { transform: "translateY(2px)" },
+                    { transform: "translateY(0)" },
+                ],
+            });
         }),
     ));
 
