@@ -144,7 +144,13 @@ func ServeFile(chroot string) func(*App, http.ResponseWriter, *http.Request) {
 			),
 		)
 		head := res.Header()
-		head.Set("Cache-Control", "no-cache")
+		if strings.Contains(req.URL.Path, "/assets/"+BUILD_REF+"/") {
+			// the asset path is content addressed: a new build serves new
+			// URLs, so the browser can cache these forever
+			head.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			head.Set("Cache-Control", "no-cache")
+		}
 		if f := applyPatch(filePath); f != nil {
 			head.Set("Content-Type", GetMimeType(filepath.Ext(filePath)))
 			res.WriteHeader(http.StatusOK)
@@ -454,6 +460,7 @@ func ServeBundle() func(*App, http.ResponseWriter, *http.Request) {
 		quality = 8
 	}
 	chunks, chunksBr, chunksGzip, etags := buildChunks(quality)
+	versionKey := BUILD_REF[0:7] + "::" + signature()
 
 	return func(ctx *App, res http.ResponseWriter, req *http.Request) {
 		if isDebug {
@@ -469,7 +476,13 @@ func ServeBundle() func(*App, http.ResponseWriter, *http.Request) {
 		}
 		head := res.Header()
 		head.Set("Content-Type", "application/javascript")
-		head.Set("Cache-Control", "no-cache")
+		if req.URL.Query().Get("version") == versionKey {
+			// the bundle URL is version keyed: a new build or plugin change
+			// rotates the query string, so the browser can cache it forever
+			head.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			head.Set("Cache-Control", "no-cache")
+		}
 		head.Set("Etag", etags[chunkIndex])
 		if req.Header.Get("If-None-Match") == etags[chunkIndex] && etags[chunkIndex] != "" {
 			res.WriteHeader(http.StatusNotModified)
