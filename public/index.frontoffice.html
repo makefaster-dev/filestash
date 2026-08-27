@@ -83,10 +83,18 @@
                      await ignitionSequence()          // |
          // |
                                     liftoff()          // |
+         // |
+                             warmupSequence()          // |
          // |                                             |
          // |_____________________________________________|
          //
          //
+         function loadChunk(src) {
+             return new Promise((onload, onerror) => document.head.appendChild(Object.assign(document.createElement("script"), {
+                 type: "module", src, onload, onerror,
+             })));
+         }
+
          async function ignitionSequence() {
              try {
                  if (!HTMLScriptElement.supports?.("importmap")) throw new Error("fastboot is not supported on this platform");
@@ -95,9 +103,7 @@
                      {{- range .bundle }}
                      "{{ . }}",
                      {{- end }}
-                 ].map((src) => new Promise((onload, onerror) => document.head.appendChild(Object.assign(document.createElement("script"), {
-                     type: "module", src, onload, onerror,
-                 })))));
+                 ].map(loadChunk));
                  {{ load_asset "assets/boot/bundler_complete.js" }}
              } catch (err) { console.error(err); }
 
@@ -113,6 +119,25 @@
 
          function liftoff() {
              document.body.appendChild(document.querySelector("template#body").content);
+         }
+
+         // chunks for authenticated routes: loaded once the entry route has
+         // had a chance to paint so they never compete with it for bandwidth,
+         // and registered through a second importmap. Browsers without
+         // multiple importmap support fall back to fetching those modules
+         // individually on navigation.
+         function warmupSequence() {
+             if (!window.bundler) return;
+             setTimeout(async() => {
+                 try {
+                     await Promise.all([
+                         {{- range .bundleDeferred }}
+                         "{{ . }}",
+                         {{- end }}
+                     ].map(loadChunk));
+                     {{ load_asset "assets/boot/bundler_complete.js" }}
+                 } catch (err) { console.error(err); }
+             }, 1500);
          }
         </script>
 

@@ -248,11 +248,23 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 			"hash":    sign,
 			"favicon": favicon(),
 			"bootdata": bootdata,
+			// chunks needed to render the entry routes: preloaded and awaited
+			// before liftoff
 			"bundle": func() []string {
-				b := make([]string, len(preload))
+				b := make([]string, 0, criticalChunks)
 				v := BUILD_REF[0:7] + "::" + sign
-				for i := 0; i < len(preload); i++ {
-					b[i] = fmt.Sprintf("./assets/bundle.js?version=%s&chunk=%d", v, i+1)
+				for i := 0; i < criticalChunks && i < len(preload); i++ {
+					b = append(b, fmt.Sprintf("./assets/bundle.js?version=%s&chunk=%d", v, i+1))
+				}
+				return b
+			}(),
+			// chunks for authenticated routes: loaded once the entry route is
+			// on screen so they stay off the boot critical path
+			"bundleDeferred": func() []string {
+				b := make([]string, 0)
+				v := BUILD_REF[0:7] + "::" + sign
+				for i := criticalChunks; i < len(preload); i++ {
+					b = append(b, fmt.Sprintf("./assets/bundle.js?version=%s&chunk=%d", v, i+1))
 				}
 				return b
 			}(),
@@ -277,6 +289,11 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 		tmpl.Execute(out, templateData)
 	}
 }
+
+// the number of leading chunk groups in preload that the entry routes (login,
+// homepage) need before first render; the rest is deferred until the entry
+// route is on screen
+const criticalChunks = 3
 
 var preload = [][]string{
 	{
