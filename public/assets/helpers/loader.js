@@ -55,6 +55,12 @@ export async function loadWorker(baseURL, path, opts = {}) {
 }
 
 export async function loadCSSInline(baseURL, filename) {
+    // the boot bundle registers stylesheets as inline style tags keyed by
+    // their URL: reuse that copy instead of fetching the same bytes again
+    const $bundled = document.head.querySelector(
+        `style[id="${new URL(filename, baseURL).toString()}"]`
+    );
+    if ($bundled) return $bundled.textContent;
     const res = await fetch(new URL(filename, baseURL).pathname, {
         cache: "force-cache",
     });
