@@ -263,7 +263,9 @@ func ServeIndex(indexPath string) func(*App, http.ResponseWriter, *http.Request)
 			out = gz
 		}
 		head.Set("Content-Type", "text/html")
-		head.Set("Cache-Control", "no-cache")
+		// short freshness window: repeat visits within a minute skip the
+		// revalidation round trip, while config changes still show up fast
+		head.Set("Cache-Control", "max-age=60")
 		tmpl.Execute(out, templateData)
 	}
 }
